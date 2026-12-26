@@ -94,7 +94,7 @@ footer a{color:var(--ink);font-weight:600;text-decoration:none}
 .stage.editing{background:transparent;overflow:visible;border-radius:0}
 .stage .preview{position:absolute;inset:0;touch-action:none;cursor:grab}
 
-.stage .preview .zoom-row{display:flex;align-items:center;gap:12px;margin:18px 4px 0;font-size:20px;color:#555b64}
+.zoom-row{display:flex;align-items:center;gap:12px;margin:18px 4px 0;font-size:20px;color:#555b64}
 .zoom-row input{flex:1;accent-color:var(--blue);height:34px;min-width:0}
 .zoom-btn{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#fff;
   color:var(--ink);font-size:24px;font-weight:600;line-height:1;cursor:pointer;
@@ -131,3 +131,7 @@ footer a{color:var(--ink);font-weight:600;text-decoration:none}
 [hidden]{display:none!important}
 @media (min-width:700px){.grid{grid-template-columns:repeat(4,1fr)}.hero h1{font-size:48px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.cam-zoom-row{display:flex;align-items:center;justify-content:center;gap:16px;margin:16px 4px 0}
+.cam-zoom-level{min-width:52px;text-align:center;font-weight:700;font-size:16px;color:var(--ink)}
+#flashBtn.torch-on{background:#ffd23f;color:#5a4300}
