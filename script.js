@@ -117,6 +117,7 @@ function toast(msg) {
 
 /* ---------- Editor ---------- */
 let stream = null, draft = null;
+let camZoom = 1, camZoomCaps = null, torchOn = false;
 const editor = $('#editor'), cam = $('#cam'), preview = $('#preview');
 
 function setEditorMode(mode) { // 'camera' | 'edit' | 'msg'
@@ -127,6 +128,8 @@ function setEditorMode(mode) { // 'camera' | 'edit' | 'msg'
   $('#saveBtn').hidden = mode !== 'edit';
   $('#retakeBtn').hidden = mode !== 'edit';
   $('#zoomRow').hidden = mode !== 'edit';
+  $('#camZoomRow').hidden = mode !== 'camera';
+  $('#flashBtn').hidden = mode !== 'camera';
   $('#dragHint').hidden = mode !== 'edit';
   $('#placeRow').hidden = mode !== 'edit';
   $('#stageMsg').hidden = mode === 'edit';
@@ -149,26 +152,69 @@ async function startCamera() {
       video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1707 } },
       audio: false });
     cam.srcObject = stream; await cam.play();
-    setEditorMode('camera');
-    $('#stageMsg').textContent = 'Frame your place inside the stamp';
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities ? track.getCapabilities() : {};
-    $('#flashBtn').hidden = !caps.torch;
+    camZoomCaps = caps.zoom || null;
+    const settings = track.getSettings ? track.getSettings() : {};
+    camZoom = camZoomCaps ? (settings.zoom || camZoomCaps.min || 1) : 1;
+    cam.style.transform = '';
+    torchOn = false; updateFlashBtn();
+    setEditorMode('camera');
+    updateCamZoomUI();
+    $('#stageMsg').textContent = 'Frame your place inside the stamp';
   } catch (e) {
     $('#stageMsg').textContent = 'Camera blocked — tap the gallery icon to upload a photo.';
   }
 }
 function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  cam.srcObject = null;
+  cam.srcObject = null; cam.style.transform = '';
+  torchOn = false; updateFlashBtn();
+}
+/* Camera zoom: hardware zoom where available, digital crop otherwise */
+function camZoomRange() {
+  return camZoomCaps
+    ? { min: camZoomCaps.min || 1, max: camZoomCaps.max || 1 }
+    : { min: 1, max: 4 };
+}
+function updateCamZoomUI() {
+  const { min, max } = camZoomRange();
+  $('#camZoomLevel').textContent = camZoom.toFixed(1) + '×';
+  $('#camZoomOut').disabled = camZoom <= min + 0.001;
+  $('#camZoomIn').disabled = camZoom >= max - 0.001;
+}
+async function setCamZoom(z) {
+  const { min, max } = camZoomRange();
+  camZoom = Math.max(min, Math.min(max, z));
+  if (camZoomCaps && stream) {
+    try {
+      await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: camZoom }] });
+      cam.style.transform = '';
+    } catch (_) { cam.style.transform = 'scale(' + (camZoom / min) + ')'; }
+  } else {
+    cam.style.transform = camZoom > 1 ? 'scale(' + camZoom + ')' : '';
+  }
+  updateCamZoomUI();
+}
+$('#camZoomIn').onclick = () => setCamZoom(camZoom * 1.3);
+$('#camZoomOut').onclick = () => setCamZoom(camZoom / 1.3);
+/* Flashlight (torch): bolt icon when on, crossed bolt when off */
+const FLASH_ON = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>';
+const FLASH_OFF = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 5.2 12.4M9.2 13.5H11L9.5 22 17.6 11.2M19 9.5h-4.4" fill="currentColor" stroke="none" opacity=".45"/><path d="M4 4l16 16"/></svg>';
+function updateFlashBtn() {
+  const b = $('#flashBtn');
+  b.innerHTML = torchOn ? FLASH_ON : FLASH_OFF;
+  b.classList.toggle('torch-on', torchOn);
+  b.setAttribute('aria-pressed', String(torchOn));
+  b.setAttribute('aria-label', torchOn ? 'Turn flashlight off' : 'Turn flashlight on');
 }
 function closeEditor() { stopCamera(); editor.hidden = true; document.body.style.overflow = ''; }
 
-function toDataURL(source, sw, sh) {
+function toDataURL(source, sw, sh, sx = 0, sy = 0) {
   const max = 1100, scale = Math.min(1, max / Math.max(sw, sh));
   const c = document.createElement('canvas');
   c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
-  c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+  c.getContext('2d').drawImage(source, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.85);
 }
 function updatePreviewFoot() {
@@ -180,7 +226,7 @@ function beginEdit(photo) {
   draft = { photo, zoom: 1, panX: 0, panY: 0 };
   updatePreviewFoot();
   $('#previewImg').src = photo;
-  $('#zoom').value = 1; $('#zoomOut').disabled = true; $('#zoomIn').disabled = false; updatePreview();
+  $('#zoom').value = 1; updatePreview();
   stopCamera(); setEditorMode('edit'); perforateAll(editor);
 }
 function updatePreview() {
@@ -190,7 +236,12 @@ function updatePreview() {
 }
 $('#shutter').onclick = () => {
   if (!cam.videoWidth) return;
-  beginEdit(toDataURL(cam, cam.videoWidth, cam.videoHeight));
+  if (!camZoomCaps && camZoom > 1) { // digital zoom: capture the centre crop shown
+    const w = cam.videoWidth / camZoom, h = cam.videoHeight / camZoom;
+    beginEdit(toDataURL(cam, w, h, (cam.videoWidth - w) / 2, (cam.videoHeight - h) / 2));
+  } else {
+    beginEdit(toDataURL(cam, cam.videoWidth, cam.videoHeight));
+  }
 };
 $('#galleryBtn').onclick = () => $('#fileInput').click();
 $('#heroUpload').onclick = () => { openEditor(); $('#fileInput').click(); };
@@ -209,13 +260,9 @@ function setZoom(z) {
   if (!draft) return;
   draft.zoom = Math.max(1, Math.min(2.6, z));
   $('#zoom').value = draft.zoom;
-  $('#zoomOut').disabled = draft.zoom <= 1;
-  $('#zoomIn').disabled = draft.zoom >= 2.6;
   clampPan(); updatePreview();
 }
 $('#zoom').oninput = e => setZoom(parseFloat(e.target.value));
-$('#zoomIn').onclick = () => draft && setZoom(draft.zoom + 0.2);
-$('#zoomOut').onclick = () => draft && setZoom(draft.zoom - 0.2);
 function clampPan() {
   const m = Math.max(0, (draft.zoom - 1) / 2);
   draft.panX = Math.max(-m, Math.min(m, draft.panX));
@@ -246,13 +293,18 @@ $('#saveBtn').onclick = async () => {
   try { await putStamp(st); } catch (_) { toast('Storage full — delete a stamp first'); return; }
   closeEditor(); await render(); toast('Stamp added to your collection');
 };
-let torchOn = false;
 $('#flashBtn').onclick = async () => {
-  if (!stream) return;
-  torchOn = !torchOn;
-  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); }
-  catch (_) { toast('Flash not available'); }
+  if (!stream) { toast('Open the camera first'); return; }
+  const next = !torchOn;
+  try {
+    await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: next }] });
+    torchOn = next; updateFlashBtn();
+    toast(torchOn ? 'Flashlight on' : 'Flashlight off');
+  } catch (_) {
+    toast('Flashlight not available on this device');
+  }
 };
+updateFlashBtn();
 
 /* ---------- Detail / export ---------- */
 function openDetail(st) {
