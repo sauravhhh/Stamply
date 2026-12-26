@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 
 /* ---------- Perforated stamp edge ---------- */
-function scallopPoints(w, h, nx, ny, seg = 7) {
+function scallopPoints(w, h, nx, ny, seg = 14) {
   const pts = [], rx = w / nx / 2, ry = h / ny / 2;
   for (let i = 0; i < nx; i++) { const cx = rx + i * 2 * rx;
     for (let j = 0; j <= seg; j++) { const t = Math.PI - j / seg * Math.PI;
@@ -19,7 +19,7 @@ function scallopPoints(w, h, nx, ny, seg = 7) {
   return pts;
 }
 function applyPerforation(el) {
-  const pts = scallopPoints(3, 4, 9, 12);
+  const pts = scallopPoints(3, 4, 12, 16);
   el.style.clipPath = 'polygon(' + pts.map(([x, y]) =>
     (x / 3 * 100).toFixed(2) + '% ' + (y / 4 * 100).toFixed(2) + '%').join(',') + ')';
 }
@@ -27,7 +27,7 @@ function perforateAll(root = document) { root.querySelectorAll('.stamp').forEach
 
 /* Camera frame guide: white scalloped outline */
 (function guide() {
-  const pts = scallopPoints(300, 400, 9, 12);
+  const pts = scallopPoints(300, 400, 12, 16);
   $('#frameGuide').innerHTML =
     `<svg viewBox="0 0 300 400" width="100%" height="100%" preserveAspectRatio="none">
        <polygon points="${pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ')}"
@@ -237,7 +237,7 @@ function renderStampCanvas(st) {
     const W = 900, H = 1200, c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
-    const pts = scallopPoints(W, H, 9, 12, 10);
+    const pts = scallopPoints(W, H, 12, 16, 16);
     const path = () => { ctx.beginPath();
       pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath(); };
