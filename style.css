@@ -135,3 +135,11 @@ footer a{color:var(--ink);font-weight:600;text-decoration:none}
 .cam-zoom-row{display:flex;align-items:center;justify-content:center;gap:16px;margin:16px 4px 0}
 .cam-zoom-level{min-width:52px;text-align:center;font-weight:700;font-size:16px;color:var(--ink)}
 #flashBtn.torch-on{background:#ffd23f;color:#5a4300}
+
+/* Production polish */
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+.topbar{padding-top:env(safe-area-inset-top)}
+.sheet-inner{padding-top:calc(16px + env(safe-area-inset-top))}
+.grid .stamp img{background:#e9e9e6}
+@media (max-width:360px){.grid{gap:12px 10px}.hero h1{font-size:36px}.brand{font-size:23px}}
