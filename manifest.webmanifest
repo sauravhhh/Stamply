@@ -1,1 +1,39 @@
-{"background_color":"#f7f7f4","description":"Snap a place, stamp it, keep your collection. Photos stay on your device.","display":"standalone","icons":[{"purpose":"any","sizes":"192x192","src":"icon-192.png?v=2","type":"image/png"},{"purpose":"any","sizes":"512x512","src":"icon-512.png?v=2","type":"image/png"},{"purpose":"maskable","sizes":"512x512","src":"icon-512.png?v=2","type":"image/png"}],"name":"Stamply","scope":".","short_name":"Stamply","start_url":".","theme_color":"#f7f7f4"}
+{
+  "name": "Stamply",
+  "short_name": "Stamply",
+  "id": "/Stamply/",
+  "description": "Snap a place, stamp it, keep your collection. Photos stay on your device.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f7f4",
+  "theme_color": "#f7f7f4",
+  "categories": [
+    "photo",
+    "travel",
+    "entertainment"
+  ],
+  "icons": [
+    {
+      "src": "icon-192.png?v=2",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png?v=2",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
