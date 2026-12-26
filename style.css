@@ -29,7 +29,7 @@ footer a{color:var(--ink);font-weight:600;text-decoration:none}
   filter:drop-shadow(0 10px 22px rgba(20,22,26,.18));
 }
 .stamp .photo,.stamp .photo-wrap{width:100%;height:100%;overflow:hidden;position:relative}
-.stamp .photo-wrap{background:#ddd}
+.stamp .photo-wrap{background:transparent}
 .stamp img{width:100%;height:100%;object-fit:cover;display:block;user-select:none;-webkit-user-drag:none}
 .demo{position:absolute;width:43%;aspect-ratio:3/4}
 .demo .photo{height:100%}
