@@ -59,10 +59,9 @@ let stamps = [], current = null;
 const fmtDate = iso => new Date(iso).toLocaleDateString('en-GB',
   { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
 
-function stampHTML(st, short) {
+function stampHTML(st) {
   return `<div class="photo-wrap"><img src="${st.photo}" alt="${escapeHtml(st.place)}"
-    style="transform:translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>
-    <div class="stamp-foot"><span>${escapeHtml(st.place)}</span><span>${short ? new Date(st.date).toLocaleDateString('en-GB',{day:'2-digit',month:'2-digit',year:'2-digit'}).replace(/\//g,'.') : fmtDate(st.date)}</span></div>`;
+    style="transform:translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>`;
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -152,8 +151,6 @@ function beginEdit(photo) {
   draft = { photo, zoom: 1, panX: 0, panY: 0 };
   $('#previewImg').src = photo;
   $('#zoom').value = 1; updatePreview();
-  $('#footDate').textContent = fmtDate(new Date().toISOString());
-  $('#footPlace').textContent = $('#place').value.trim() || 'Somewhere';
   stopCamera(); setEditorMode('edit'); perforateAll(editor);
 }
 function updatePreview() {
@@ -201,7 +198,6 @@ preview.addEventListener('pointermove', e => {
 });
 preview.addEventListener('pointerup', () => drag = null);
 preview.addEventListener('pointercancel', () => drag = null);
-$('#place').oninput = e => $('#footPlace').textContent = e.target.value.trim() || 'Somewhere';
 $('#retakeBtn').onclick = () => { draft = null; setEditorMode('msg');
   $('#stageMsg').textContent = 'Starting camera…'; startCamera(); };
 $('#editorClose').onclick = closeEditor;
@@ -245,22 +241,15 @@ function renderStampCanvas(st) {
     const path = () => { ctx.beginPath();
       pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath(); };
-    path(); ctx.fillStyle = '#ffffff'; ctx.fill();
-    const pad = 64, pw = W - pad * 2, ph = H * 0.84 - pad;
+    const pw = W, ph = H;
     const img = new Image();
     img.onload = () => {
-      ctx.save(); ctx.beginPath(); ctx.rect(pad, pad, pw, ph); ctx.clip();
+      ctx.save(); path(); ctx.clip();
       const cover = Math.max(pw / img.width, ph / img.height) * st.zoom;
       const dw = img.width * cover, dh = img.height * cover;
-      ctx.drawImage(img, pad + (pw - dw) / 2 + st.panX * pw,
-                         pad + (ph - dh) / 2 + st.panY * ph, dw, dh);
+      ctx.drawImage(img, (pw - dw) / 2 + st.panX * pw,
+                         (ph - dh) / 2 + st.panY * ph, dw, dh);
       ctx.restore();
-      ctx.fillStyle = '#3c4149';
-      ctx.font = '700 34px Arial, sans-serif'; ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillText(st.place.toUpperCase().slice(0, 22), pad, H * 0.84 + 62);
-      ctx.textAlign = 'right';
-      ctx.fillText(fmtDate(st.date), W - pad, H * 0.84 + 62);
       resolve(c);
     };
     img.onerror = reject; img.src = st.photo;
