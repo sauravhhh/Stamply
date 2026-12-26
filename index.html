@@ -6,10 +6,23 @@
 <title>Stamply — Turn places into stamps</title>
 <meta name="description" content="Snap a place, stamp it, keep your collection. Photos stay on your device.">
 <meta name="theme-color" content="#f7f7f4">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Stamply — Turn places into stamps">
+<meta property="og:description" content="Snap a place, stamp it, keep your collection. Photos stay on your device.">
+<meta property="og:url" content="https://sauravhhh.com/Stamply/">
+<meta property="og:image" content="https://sauravhhh.com/Stamply/icon-512.png">
+<meta name="twitter:card" content="summary">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Stamply">
+<link rel="canonical" href="https://sauravhhh.com/Stamply/">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 <main class="app">
@@ -68,6 +81,9 @@
         <button class="icon-btn light" id="flashBtn" aria-label="Turn flashlight on" aria-pressed="false" title="Flashlight" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>
         </button>
+        <button class="icon-btn light" id="flipBtn" aria-label="Switch camera" title="Switch camera" hidden>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 3v4h-4"/></svg>
+        </button>
         <button class="icon-btn light" id="galleryBtn" aria-label="Choose from gallery">
           <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.6"/><path d="m5 17 4.5-4.5 3 3L16 12l3 3"/></svg>
         </button>
@@ -124,9 +140,9 @@
   </div>
 </div>
 
-<input type="file" id="fileInput" accept="image/*" hidden>
-<div class="toast" id="toast" role="status"></div>
+<input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="script.js?v=8"></script>
+<script src="script.js?v=9"></script>
 </body>
 </html>
