@@ -180,7 +180,7 @@ function beginEdit(photo) {
   draft = { photo, zoom: 1, panX: 0, panY: 0 };
   updatePreviewFoot();
   $('#previewImg').src = photo;
-  $('#zoom').value = 1; updatePreview();
+  $('#zoom').value = 1; $('#zoomOut').disabled = true; $('#zoomIn').disabled = false; updatePreview();
   stopCamera(); setEditorMode('edit'); perforateAll(editor);
 }
 function updatePreview() {
@@ -205,10 +205,17 @@ $('#fileInput').onchange = async e => {
     beginEdit(toDataURL(bmp, bmp.width, bmp.height));
   } catch (_) { toast('Could not read that photo'); }
 };
-$('#zoom').oninput = e => {
+function setZoom(z) {
   if (!draft) return;
-  draft.zoom = parseFloat(e.target.value); clampPan(); updatePreview();
-};
+  draft.zoom = Math.max(1, Math.min(2.6, z));
+  $('#zoom').value = draft.zoom;
+  $('#zoomOut').disabled = draft.zoom <= 1;
+  $('#zoomIn').disabled = draft.zoom >= 2.6;
+  clampPan(); updatePreview();
+}
+$('#zoom').oninput = e => setZoom(parseFloat(e.target.value));
+$('#zoomIn').onclick = () => draft && setZoom(draft.zoom + 0.2);
+$('#zoomOut').onclick = () => draft && setZoom(draft.zoom - 0.2);
 function clampPan() {
   const m = Math.max(0, (draft.zoom - 1) / 2);
   draft.panX = Math.max(-m, Math.min(m, draft.panX));
