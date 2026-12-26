@@ -266,14 +266,6 @@ function renderStampCanvas(st) {
     img.onerror = reject; img.src = st.photo;
   });
 }
-$('#downloadBtn').onclick = async () => {
-  if (!current) return;
-  const c = await renderStampCanvas(current);
-  const a = document.createElement('a');
-  a.download = 'stamply-' + current.place.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
-  a.href = c.toDataURL('image/png'); a.click();
-  toast('Stamp downloaded');
-};
 $('#shareBtn').onclick = async () => {
   if (!current) return;
   const c = await renderStampCanvas(current);
@@ -283,8 +275,7 @@ $('#shareBtn').onclick = async () => {
       try { await navigator.share({ files: [file], title: 'My stamp — ' + current.place }); }
       catch (_) {}
     } else {
-      const a = document.createElement('a');
-      a.download = 'stamply-stamp.png'; a.href = URL.createObjectURL(blob); a.click();
+      toast('Sharing is not supported on this device');
     }
   }, 'image/png');
 };
