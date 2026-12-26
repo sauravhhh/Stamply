@@ -47,6 +47,9 @@ function applyPerforation(el) {
     (x / 3 * 100).toFixed(3) + '% ' + (y / 4 * 100).toFixed(3) + '%').join(',') + ')';
 }
 function perforateAll(root = document) { root.querySelectorAll('.stamp').forEach(applyPerforation); }
+function applyTransforms(root = document) {
+  root.querySelectorAll('img[data-transform]').forEach(img => { img.style.transform = img.dataset.transform; });
+}
 
 /* Camera frame guide: fine perforated outline */
 (function guide() {
@@ -60,7 +63,8 @@ function perforateAll(root = document) { root.querySelectorAll('.stamp').forEach
 /* ---------- Local storage (IndexedDB) ---------- */
 const dbp = new Promise((res, rej) => {
   const r = indexedDB.open('stamply', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('stamps', { keyPath: 'id' });
+  r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('stamps')) r.result.createObjectStore('stamps', { keyPath: 'id' }); };
+  r.onblocked = () => rej(new Error('blocked'));
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
 async function db(mode, fn) {
@@ -69,7 +73,7 @@ async function db(mode, fn) {
     const tx = d.transaction('stamps', mode), store = tx.objectStore('stamps');
     const out = fn(store);
     tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
-    tx.onerror = () => rej(tx.error);
+    tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted'));
     if (out && 'onsuccess' in out) out.onsuccess = () => res(out.result);
   });
 }
@@ -82,16 +86,22 @@ let stamps = [], current = null;
 const fmtDate = iso => new Date(iso).toLocaleDateString('en-GB',
   { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
 
-function stampHTML(st) {
-  return `<div class="photo-wrap"><img src="${st.photo}" alt="${escapeHtml(st.place)}"
-    style="transform:translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>
+const isValidStamp = st => st && typeof st.id === 'string' && typeof st.photo === 'string'
+  && st.photo.startsWith('data:image/') && Number.isFinite(st.zoom)
+  && Number.isFinite(st.panX) && Number.isFinite(st.panY) && !isNaN(Date.parse(st.date));
+const cleanPlace = v => String(v || '').replace(/[\x00-\x1f\x7f]/g, ' ')
+  .replace(/\s+/g, ' ').trim().slice(0, 28);
+function stampHTML(st, thumb = false) {
+  const src = thumb && typeof st.thumb === 'string' && st.thumb.startsWith('data:image/') ? st.thumb : st.photo;
+  return `<div class="photo-wrap"><img src="${src}" alt="${escapeHtml(st.place)}" loading="lazy" decoding="async"
+    data-transform="translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>
     <div class="stamp-foot"><span class="place">${escapeHtml(st.place)}</span><span class="date">${fmtDate(st.date)}</span></div>`;
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
 async function render() {
-  stamps = (await getAll()).sort((a, b) => b.date.localeCompare(a.date));
+  stamps = (await getAll()).filter(isValidStamp).sort((a, b) => b.date.localeCompare(a.date));
   $('#hero').hidden = stamps.length > 0;
   $('#collection').hidden = stamps.length === 0;
   $('#fab').hidden = stamps.length === 0;
@@ -105,7 +115,7 @@ async function render() {
     b.onclick = () => openDetail(st);
     grid.appendChild(b);
   });
-  perforateAll();
+  perforateAll(); applyTransforms();
 }
 
 /* ---------- Toast ---------- */
@@ -118,6 +128,7 @@ function toast(msg) {
 /* ---------- Editor ---------- */
 let stream = null, draft = null;
 let camZoom = 1, camZoomCaps = null, torchOn = false;
+let facingMode = 'environment', cameraGen = 0, busy = false;
 const editor = $('#editor'), cam = $('#cam'), preview = $('#preview');
 
 function setEditorMode(mode) { // 'camera' | 'edit' | 'msg'
@@ -130,6 +141,7 @@ function setEditorMode(mode) { // 'camera' | 'edit' | 'msg'
   $('#zoomRow').hidden = mode !== 'edit';
   $('#camZoomRow').hidden = mode !== 'camera';
   $('#flashBtn').hidden = mode !== 'camera';
+  $('#flipBtn').hidden = mode !== 'camera';
   $('#dragHint').hidden = mode !== 'edit';
   $('#placeRow').hidden = mode !== 'edit';
   $('#stageMsg').hidden = mode === 'edit';
@@ -142,16 +154,21 @@ async function openEditor() {
   startCamera();
 }
 async function startCamera() {
-  stopCamera();
+  const gen = ++cameraGen;
+  stopCamera(false);
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     $('#stageMsg').textContent = 'Camera not available — tap the gallery icon to upload.';
     return;
   }
   try {
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 1707 } },
+      video: { facingMode, width: { ideal: 1280 }, height: { ideal: 1707 } },
       audio: false });
+    if (gen !== cameraGen || editor.hidden) { stream.getTracks().forEach(t => t.stop()); stream = null; return; }
     cam.srcObject = stream; await cam.play();
+    stream.getVideoTracks()[0].addEventListener('ended', () => {
+      if (gen === cameraGen && !editor.hidden) $('#stageMsg').textContent = 'Camera stopped — tap the gallery icon to upload.';
+    });
     const track = stream.getVideoTracks()[0];
     const caps = track.getCapabilities ? track.getCapabilities() : {};
     camZoomCaps = caps.zoom || null;
@@ -163,10 +180,14 @@ async function startCamera() {
     updateCamZoomUI();
     $('#stageMsg').textContent = 'Frame your place inside the stamp';
   } catch (e) {
-    $('#stageMsg').textContent = 'Camera blocked — tap the gallery icon to upload a photo.';
+    if (gen !== cameraGen) return;
+    $('#stageMsg').textContent = e && e.name === 'NotAllowedError'
+      ? 'Camera permission denied — allow camera, or tap the gallery icon to upload.'
+      : 'Camera not available — tap the gallery icon to upload a photo.';
   }
 }
-function stopCamera() {
+function stopCamera(invalidate = true) {
+  if (invalidate) cameraGen++;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   cam.srcObject = null; cam.style.transform = '';
   torchOn = false; updateFlashBtn();
@@ -210,20 +231,19 @@ function updateFlashBtn() {
 }
 function closeEditor() { stopCamera(); editor.hidden = true; document.body.style.overflow = ''; }
 
-function toDataURL(source, sw, sh, sx = 0, sy = 0) {
-  const max = 1100, scale = Math.min(1, max / Math.max(sw, sh));
+function toDataURL(source, sw, sh, sx = 0, sy = 0, max = 1100) { const scale = Math.min(1, max / Math.max(sw, sh));
   const c = document.createElement('canvas');
   c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
   c.getContext('2d').drawImage(source, sx, sy, sw, sh, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.85);
 }
 function updatePreviewFoot() {
-  $('#previewPlace').textContent = $('#place').value.trim() || 'Somewhere';
+  $('#previewPlace').textContent = cleanPlace($('#place').value) || 'Somewhere';
   $('#previewDate').textContent = fmtDate(new Date().toISOString());
 }
 $('#place').addEventListener('input', updatePreviewFoot);
-function beginEdit(photo) {
-  draft = { photo, zoom: 1, panX: 0, panY: 0 };
+function beginEdit(photo, thumb) {
+  draft = { photo, thumb: thumb || photo, zoom: 1, panX: 0, panY: 0 };
   updatePreviewFoot();
   $('#previewImg').src = photo;
   $('#zoom').value = 1; updatePreview();
@@ -238,9 +258,11 @@ $('#shutter').onclick = () => {
   if (!cam.videoWidth) return;
   if (!camZoomCaps && camZoom > 1) { // digital zoom: capture the centre crop shown
     const w = cam.videoWidth / camZoom, h = cam.videoHeight / camZoom;
-    beginEdit(toDataURL(cam, w, h, (cam.videoWidth - w) / 2, (cam.videoHeight - h) / 2));
+    const sx = (cam.videoWidth - w) / 2, sy = (cam.videoHeight - h) / 2;
+    beginEdit(toDataURL(cam, w, h, sx, sy), toDataURL(cam, w, h, sx, sy, 420));
   } else {
-    beginEdit(toDataURL(cam, cam.videoWidth, cam.videoHeight));
+    beginEdit(toDataURL(cam, cam.videoWidth, cam.videoHeight),
+              toDataURL(cam, cam.videoWidth, cam.videoHeight, 0, 0, 420));
   }
 };
 $('#galleryBtn').onclick = () => $('#fileInput').click();
@@ -248,13 +270,17 @@ $('#heroUpload').onclick = () => { openEditor(); $('#fileInput').click(); };
 $('#fileInput').onchange = async e => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
+  if (!/^image\//.test(file.type)) { toast('Please choose an image file'); return; }
+  if (file.size > 25 * 1024 * 1024) { toast('Photo is too large (max 25 MB)'); return; }
   if (editor.hidden) { editor.hidden = false; document.body.style.overflow = 'hidden'; }
   try {
     let bmp;
     try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (_) { bmp = await createImageBitmap(file); }
-    beginEdit(toDataURL(bmp, bmp.width, bmp.height));
-  } catch (_) { toast('Could not read that photo'); }
+    if (!bmp.width || !bmp.height || bmp.width > 16000 || bmp.height > 16000) throw new Error('size');
+    beginEdit(toDataURL(bmp, bmp.width, bmp.height), toDataURL(bmp, bmp.width, bmp.height, 0, 0, 420));
+    if (bmp.close) bmp.close();
+  } catch (_) { toast('Could not read that photo — try JPG or PNG'); }
 };
 function setZoom(z) {
   if (!draft) return;
@@ -268,30 +294,55 @@ function clampPan() {
   draft.panX = Math.max(-m, Math.min(m, draft.panX));
   draft.panY = Math.max(-m, Math.min(m, draft.panY));
 }
-let drag = null;
+let drag = null; const pointers = new Map(); let pinchDist = 0;
 preview.addEventListener('pointerdown', e => {
-  drag = { x: e.clientX, y: e.clientY, panX: draft.panX, panY: draft.panY,
-           w: preview.clientWidth, h: preview.clientHeight };
+  if (!draft) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   preview.setPointerCapture(e.pointerId);
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y); drag = null;
+  } else {
+    drag = { x: e.clientX, y: e.clientY, panX: draft.panX, panY: draft.panY,
+             w: preview.clientWidth, h: preview.clientHeight };
+  }
 });
 preview.addEventListener('pointermove', e => {
-  if (!drag || !draft) return;
+  if (!draft || !pointers.has(e.pointerId)) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0) setZoom(draft.zoom * d / pinchDist);
+    pinchDist = d; return;
+  }
+  if (!drag) return;
   draft.panX = drag.panX + (e.clientX - drag.x) / drag.w;
   draft.panY = drag.panY + (e.clientY - drag.y) / drag.h;
   clampPan(); updatePreview();
 });
-preview.addEventListener('pointerup', () => drag = null);
-preview.addEventListener('pointercancel', () => drag = null);
+const endPointer = e => { pointers.delete(e.pointerId); drag = null; pinchDist = 0; };
+preview.addEventListener('pointerup', endPointer);
+preview.addEventListener('pointercancel', endPointer);
 $('#retakeBtn').onclick = () => { draft = null; setEditorMode('msg');
   $('#stageMsg').textContent = 'Starting camera…'; startCamera(); };
 $('#editorClose').onclick = closeEditor;
 $('#saveBtn').onclick = async () => {
-  if (!draft) return;
-  const st = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-    photo: draft.photo, zoom: draft.zoom, panX: draft.panX, panY: draft.panY,
-    place: $('#place').value.trim() || 'Somewhere', date: new Date().toISOString() };
-  try { await putStamp(st); } catch (_) { toast('Storage full — delete a stamp first'); return; }
-  closeEditor(); await render(); toast('Stamp added to your collection');
+  if (!draft || busy) return;
+  busy = true; $('#saveBtn').disabled = true;
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+      if (quota && usage / quota > 0.92) { toast('Storage almost full — delete a stamp first'); return; }
+    }
+    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+    const st = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      photo: draft.photo, thumb: draft.thumb, zoom: draft.zoom, panX: draft.panX, panY: draft.panY,
+      place: cleanPlace($('#place').value) || 'Somewhere', date: new Date().toISOString() };
+    await putStamp(st);
+    closeEditor(); await render(); toast('Stamp added to your collection');
+  } catch (_) { toast('Could not save — storage may be full'); }
+  finally { busy = false; $('#saveBtn').disabled = false; }
 };
 $('#flashBtn').onclick = async () => {
   if (!stream) { toast('Open the camera first'); return; }
@@ -305,20 +356,31 @@ $('#flashBtn').onclick = async () => {
   }
 };
 updateFlashBtn();
+$('#flipBtn').onclick = () => {
+  facingMode = facingMode === 'environment' ? 'user' : 'environment';
+  setEditorMode('msg'); $('#stageMsg').textContent = 'Switching camera…'; startCamera();
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && stream) { stopCamera(); if (!editor.hidden) {
+    setEditorMode('msg'); $('#stageMsg').textContent = 'Camera paused — close and reopen, or upload a photo.'; } }
+});
 
 /* ---------- Detail / export ---------- */
 function openDetail(st) {
   current = st;
   $('#detailStamp').innerHTML = `<div class="stamp">${stampHTML(st)}</div>`;
   $('#detailMeta').textContent = `${st.place} · ${fmtDate(st.date)}`;
-  $('#detail').hidden = false; document.body.style.overflow = 'hidden';
-  perforateAll($('#detail'));
+  $('#detail').hidden = false; document.body.style.overflow = 'hidden'; $('#detailClose').focus();
+  perforateAll($('#detail')); applyTransforms($('#detail'));
 }
 function closeDetail() { $('#detail').hidden = true; document.body.style.overflow = ''; }
 $('#detailClose').onclick = closeDetail;
 $('#deleteBtn').onclick = async () => {
-  if (!current || !confirm('Delete this stamp?')) return;
-  await delStamp(current.id); closeDetail(); await render(); toast('Stamp deleted');
+  if (!current || busy || !confirm('Delete this stamp?')) return;
+  busy = true; $('#deleteBtn').disabled = true;
+  try { await delStamp(current.id); closeDetail(); await render(); toast('Stamp deleted'); }
+  catch (_) { toast('Could not delete that stamp'); }
+  finally { busy = false; $('#deleteBtn').disabled = false; }
 };
 
 function renderStampCanvas(st) {
@@ -360,9 +422,13 @@ function renderStampCanvas(st) {
   });
 }
 $('#shareBtn').onclick = async () => {
-  if (!current) return;
+  if (!current || busy) return;
+  busy = true; $('#shareBtn').disabled = true;
+  try {
   const c = await renderStampCanvas(current);
   c.toBlob(async blob => {
+    busy = false; $('#shareBtn').disabled = false;
+    if (!blob) { toast('Could not prepare that stamp'); return; }
     const file = new File([blob], 'stamply-stamp.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'My stamp — ' + current.place }); }
@@ -371,6 +437,7 @@ $('#shareBtn').onclick = async () => {
       toast('Sharing is not supported on this device');
     }
   }, 'image/png');
+  } catch (_) { busy = false; $('#shareBtn').disabled = false; toast('Could not prepare that stamp'); }
 };
 
 /* ---------- Misc ---------- */
@@ -394,7 +461,19 @@ $('#installBtn').onclick = async () => {
   deferredInstall.prompt(); await deferredInstall.userChoice;
   deferredInstall = null; $('#installBtn').hidden = true;
 };
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+addEventListener('offline', () => toast('You are offline — stamps still work on this device'));
+addEventListener('online', () => toast('Back online'));
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    reg.addEventListener('updatefound', () => {
+      const sw = reg.installing;
+      if (sw) sw.addEventListener('statechange', () => {
+        if (sw.state === 'installed' && navigator.serviceWorker.controller)
+          toast('Stamply updated — reopen for the latest version');
+      });
+    });
+  }).catch(() => {});
+}
 
 perforateAll();
 render().catch(() => toast('Could not load your stamps'));
