@@ -95,7 +95,12 @@ footer a{color:var(--ink);font-weight:600;text-decoration:none}
 .stage .preview{position:absolute;inset:0;touch-action:none;cursor:grab}
 
 .stage .preview .zoom-row{display:flex;align-items:center;gap:12px;margin:18px 4px 0;font-size:20px;color:#555b64}
-.zoom-row input{flex:1;accent-color:var(--blue);height:34px}
+.zoom-row input{flex:1;accent-color:var(--blue);height:34px;min-width:0}
+.zoom-btn{flex:none;width:44px;height:44px;border:0;border-radius:50%;background:#fff;
+  color:var(--ink);font-size:24px;font-weight:600;line-height:1;cursor:pointer;
+  display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.08)}
+.zoom-btn:active{transform:scale(.94)}
+.zoom-btn:disabled{opacity:.35}
 .drag-hint{text-align:center;color:var(--muted);font-size:13px;margin:2px 0 0}
 .place-row{display:flex;align-items:center;gap:12px;background:#fff;border-radius:16px;padding:6px 16px;margin-top:16px;box-shadow:0 2px 12px rgba(0,0,0,.06)}
 .place-row span{font-weight:700;font-size:14px;color:#555b64}
