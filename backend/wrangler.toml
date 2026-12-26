@@ -1,0 +1,12 @@
+name = "stamply-api"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "stamply"
+database_id = "327cbe9e-f7cb-4eab-acf6-765894cc4793"
+
+[[kv_namespaces]]
+binding = "IMAGES"
+id = "13f86e06f8ec4e2ab3376782c1ffb191"
