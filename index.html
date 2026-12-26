@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png?v=2">
 <link rel="apple-touch-icon" href="icon-192.png?v=2">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <main class="app">
@@ -65,7 +65,7 @@
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
       <div class="editor-actions">
-        <button class="icon-btn light" id="flashBtn" aria-label="Flash" hidden>
+        <button class="icon-btn light" id="flashBtn" aria-label="Turn flashlight on" aria-pressed="false" title="Flashlight" hidden>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M13 2 4.5 13.5H11L9.5 22 19 9.5h-6.5L13 2z"/></svg>
         </button>
         <button class="icon-btn light" id="galleryBtn" aria-label="Choose from gallery">
@@ -84,10 +84,13 @@
       <p class="stage-msg" id="stageMsg">Starting camera…</p>
     </div>
 
+    <div class="cam-zoom-row" id="camZoomRow" hidden>
+      <button class="zoom-btn" id="camZoomOut" aria-label="Camera zoom out">−</button>
+      <span class="cam-zoom-level" id="camZoomLevel">1.0×</span>
+      <button class="zoom-btn" id="camZoomIn" aria-label="Camera zoom in">+</button>
+    </div>
     <div class="zoom-row" id="zoomRow" hidden>
-      <button class="zoom-btn" id="zoomOut" aria-label="Zoom out">−</button>
       <input type="range" id="zoom" min="1" max="2.6" step="0.01" value="1" aria-label="Zoom">
-      <button class="zoom-btn" id="zoomIn" aria-label="Zoom in">+</button>
     </div>
     <p class="drag-hint" id="dragHint" hidden>Drag the photo to position it</p>
 
@@ -124,6 +127,6 @@
 <input type="file" id="fileInput" accept="image/*" hidden>
 <div class="toast" id="toast" role="status"></div>
 
-<script src="script.js?v=7"></script>
+<script src="script.js?v=8"></script>
 </body>
 </html>
