@@ -62,15 +62,18 @@ function applyTransforms(root = document) {
 
 /* ---------- Local storage (IndexedDB) ---------- */
 const dbp = new Promise((res, rej) => {
-  const r = indexedDB.open('stamply', 1);
-  r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('stamps')) r.result.createObjectStore('stamps', { keyPath: 'id' }); };
+  const r = indexedDB.open('stamply', 2);
+  r.onupgradeneeded = () => {
+    if (!r.result.objectStoreNames.contains('stamps')) r.result.createObjectStore('stamps', { keyPath: 'id' });
+    if (!r.result.objectStoreNames.contains('accountCache')) r.result.createObjectStore('accountCache', { keyPath: 'key' });
+  };
   r.onblocked = () => rej(new Error('blocked'));
   r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
 });
-async function db(mode, fn) {
+async function db(mode, fn, storeName = 'stamps') {
   const d = await dbp;
   return new Promise((res, rej) => {
-    const tx = d.transaction('stamps', mode), store = tx.objectStore('stamps');
+    const tx = d.transaction(storeName, mode), store = tx.objectStore(storeName);
     const out = fn(store);
     tx.oncomplete = () => res(out && out.result !== undefined ? out.result : out);
     tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted'));
@@ -80,58 +83,66 @@ async function db(mode, fn) {
 const getAll = () => db('readonly', s => s.getAll());
 const putStamp = st => db('readwrite', s => s.put(st));
 const delStamp = id => db('readwrite', s => s.delete(id));
+const cacheAll = () => db('readonly', s => s.getAll(), 'accountCache');
+const cachePut = rec => db('readwrite', s => s.put(rec), 'accountCache');
+const cacheDel = key => db('readwrite', s => s.delete(key), 'accountCache');
 
 
-/* ---------- Cloudinary backend (unsigned upload) ----------
-   Cloud: dfvvqstht · preset: stamply (unsigned, folder: stamply)
-   The finished stamp image is uploaded on save; a local copy stays
-   in IndexedDB so the collection still works offline. No API secret
-   is used or needed in the browser. */
-const CLOUDINARY_CLOUD = 'dfvvqstht';
-const CLOUDINARY_PRESET = 'stamply';
-let syncing = false;
-async function uploadStampToCloud(st) {
-  const canvas = await renderStampCanvas(st);
-  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
-  if (!blob) throw new Error('image');
-  const form = new FormData();
-  form.append('file', blob, 'stamply-' + st.id + '.png');
-  form.append('upload_preset', CLOUDINARY_PRESET);
-  form.append('tags', 'stamply');
+/* ---------- Private account backend ----------
+   Worker + D1 + private KV: images have no public URL and are served
+   only to the logged-in owner. Google sign-in stays hidden until a
+   Client ID with origin https://sauravhhh.com is configured. */
+const API_BASE = 'https://stamply-api.saurabhh.workers.dev';
+const GOOGLE_CLIENT_ID = ''; // set when OAuth client for sauravhhh.com exists
+let auth = null;
+try { auth = JSON.parse(localStorage.getItem('stamply-auth') || 'null'); } catch (_) { auth = null; }
+if (!auth || !auth.token || !auth.user || !auth.user.id) auth = null;
+
+async function api(path, opts = {}) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 30000);
+  const timer = setTimeout(() => ctrl.abort(), opts.timeout || 30000);
   try {
-    const res = await fetch(
-      'https://api.cloudinary.com/v1_1/' + CLOUDINARY_CLOUD + '/image/upload',
-      { method: 'POST', body: form, signal: ctrl.signal });
+    const res = await fetch(API_BASE + path, {
+      method: opts.method || 'GET',
+      headers: {
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(auth && !opts.noAuth ? { 'Authorization': 'Bearer ' + auth.token } : {}),
+      },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      signal: ctrl.signal,
+    });
+    if (opts.blob) {
+      if (!res.ok) throw Object.assign(new Error('request failed'), { status: res.status });
+      return res.blob();
+    }
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.secure_url ||
-        !data.secure_url.startsWith('https://res.cloudinary.com/' + CLOUDINARY_CLOUD + '/'))
-      throw new Error((data.error && data.error.message) || 'upload failed');
-    st.cloudUrl = data.secure_url;
-    st.cloudPublicId = data.public_id || '';
-    st.cloudSyncedAt = new Date().toISOString();
-    await putStamp(st);
-    return st;
+    if (!res.ok) throw Object.assign(new Error(data.error || 'Something went wrong. Try again.'), { status: res.status });
+    return data;
   } finally { clearTimeout(timer); }
 }
-async function syncPendingStamps(announce) {
-  if (syncing || !navigator.onLine) return;
-  const pending = stamps.filter(st => !st.cloudUrl);
-  if (!pending.length) return;
-  syncing = true;
-  let done = 0;
-  try {
-    for (const st of pending) {
-      try { await uploadStampToCloud(st); done++; } catch (_) { break; }
-    }
-  } finally { syncing = false; }
-  if (done && announce) toast(done === 1 ? 'Stamp saved to cloud' : done + ' stamps saved to cloud');
-  else if (!done && announce) toast('Saved on this device — cloud save will retry when online');
+function setAuth(next) {
+  auth = next;
+  if (auth) localStorage.setItem('stamply-auth', JSON.stringify(auth));
+  else localStorage.removeItem('stamply-auth');
+  updateAccountUI();
+}
+function blobToBase64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(String(r.result).split(',')[1] || '');
+    r.onerror = rej; r.readAsDataURL(blob);
+  });
+}
+async function uploadStampImage(st, blob) {
+  const data = await api('/stamps', { method: 'POST', timeout: 60000, body: {
+    clientId: st.clientId, place: st.place, date: st.date,
+    imageBase64: await blobToBase64(blob),
+  } });
+  return data.stamp;
 }
 
 /* ---------- State / render ---------- */
-let stamps = [], current = null;
+let stamps = [], current = null, legacyStamps = [];
 const fmtDate = iso => new Date(iso).toLocaleDateString('en-GB',
   { day: '2-digit', month: 'short', year: 'numeric' }).toUpperCase();
 
@@ -140,31 +151,122 @@ const isValidStamp = st => st && typeof st.id === 'string' && typeof st.photo ==
   && Number.isFinite(st.panX) && Number.isFinite(st.panY) && !isNaN(Date.parse(st.date));
 const cleanPlace = v => String(v || '').replace(/[\x00-\x1f\x7f]/g, ' ')
   .replace(/\s+/g, ' ').trim().slice(0, 28);
-function stampHTML(st, thumb = false) {
-  const src = thumb && typeof st.thumb === 'string' && st.thumb.startsWith('data:image/') ? st.thumb : st.photo;
-  return `<div class="photo-wrap"><img src="${src}" alt="${escapeHtml(st.place)}" loading="lazy" decoding="async"
-    data-transform="translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>
-    <div class="stamp-foot"><span class="place">${escapeHtml(st.place)}</span><span class="date">${fmtDate(st.date)}</span></div>`;
-}
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-async function render() {
-  stamps = (await getAll()).filter(isValidStamp).sort((a, b) => b.date.localeCompare(a.date));
-  $('#hero').hidden = stamps.length > 0;
-  $('#collection').hidden = stamps.length === 0;
-  $('#fab').hidden = stamps.length === 0;
+function clearStampURLs() {
+  stamps.forEach(st => { if (st.imageUrl) URL.revokeObjectURL(st.imageUrl); });
+}
+function render() {
+  const loggedIn = !!auth;
+  $('#hero').hidden = loggedIn && stamps.length > 0;
+  $('#collection').hidden = !loggedIn || stamps.length === 0;
+  $('#fab').hidden = !loggedIn || stamps.length === 0;
   $('#count').textContent = stamps.length;
   const grid = $('#grid'); grid.innerHTML = '';
   stamps.forEach((st, i) => {
     const b = document.createElement('button');
-    b.className = 'stamp'; b.style.animationDelay = (i % 12) * 40 + 'ms';
-    b.innerHTML = stampHTML(st, true);
+    b.className = 'stamp finished'; b.style.animationDelay = (i % 12) * 40 + 'ms';
+    b.innerHTML = st.imageUrl
+      ? `<img src="${st.imageUrl}" alt="${escapeHtml(st.place)}" loading="lazy" decoding="async">`
+      : '';
     b.setAttribute('aria-label', 'Stamp: ' + st.place);
     b.onclick = () => openDetail(st);
     grid.appendChild(b);
   });
-  perforateAll(); applyTransforms();
+  updateClaimBanner();
+}
+function updateClaimBanner() {
+  const show = !!auth && legacyStamps.length > 0;
+  $('#claimBanner').hidden = !show;
+  if (show) $('#claimText').textContent =
+    legacyStamps.length + (legacyStamps.length === 1 ? ' stamp is' : ' stamps are') +
+    ' on this device from before accounts. Add ' +
+    (legacyStamps.length === 1 ? 'it' : 'them') + ' to @' + auth.user.username +
+    '? Only you will see ' + (legacyStamps.length === 1 ? 'it.' : 'them.');
+}
+async function loadLegacyStamps() {
+  try { legacyStamps = (await getAll()).filter(isValidStamp); }
+  catch (_) { legacyStamps = []; }
+}
+async function cacheRecord(st) {
+  if (!auth || !st.blob) return;
+  await cachePut({ key: auth.user.id + ':' + st.clientId, userId: auth.user.id,
+    id: st.id || '', clientId: st.clientId, place: st.place, date: st.date,
+    pending: !!st.pending, blob: st.blob }).catch(() => {});
+}
+async function loadAccountStamps() {
+  clearStampURLs(); stamps = [];
+  if (!auth) { render(); return; }
+  const userId = auth.user.id;
+  // Offline-first: this account's cache only, never another user's.
+  let cached = [];
+  try { cached = (await cacheAll()).filter(r => r.userId === userId && r.blob); } catch (_) {}
+  const byClient = new Map(cached.map(r => [r.clientId, r]));
+  let serverStamps = null;
+  try {
+    const data = await api('/stamps');
+    serverStamps = data.stamps;
+  } catch (e) {
+    if (e.status === 401) { await handleSessionExpired(); return; }
+  }
+  if (serverStamps) {
+    const seen = new Set();
+    for (const meta of serverStamps) {
+      seen.add(meta.clientId);
+      let rec = byClient.get(meta.clientId);
+      let blob = rec && rec.blob;
+      if (!blob) {
+        try { blob = await api('/stamps/' + meta.id + '/image', { blob: true }); }
+        catch (_) { continue; }
+      }
+      const st = { ...meta, blob, pending: false, imageUrl: URL.createObjectURL(blob) };
+      stamps.push(st); cacheRecord(st);
+    }
+    // Pending uploads from this account stay visible and retry.
+    for (const rec of cached) {
+      if (rec.pending && !seen.has(rec.clientId)) {
+        stamps.push({ id: '', clientId: rec.clientId, place: rec.place, date: rec.date,
+          blob: rec.blob, pending: true, imageUrl: URL.createObjectURL(rec.blob) });
+      }
+    }
+    // Drop cache rows the server no longer has (deleted on another device).
+    for (const rec of cached) {
+      if (!rec.pending && !seen.has(rec.clientId)) cacheDel(rec.key).catch(() => {});
+    }
+  } else {
+    for (const rec of cached) {
+      stamps.push({ id: rec.id || '', clientId: rec.clientId, place: rec.place, date: rec.date,
+        blob: rec.blob, pending: !!rec.pending, imageUrl: URL.createObjectURL(rec.blob) });
+    }
+  }
+  stamps.sort((a, b) => b.date.localeCompare(a.date));
+  render();
+  retryPendingUploads();
+}
+let retrying = false;
+async function retryPendingUploads() {
+  if (retrying || !auth || !navigator.onLine) return;
+  const pending = stamps.filter(st => st.pending && st.blob);
+  if (!pending.length) return;
+  retrying = true;
+  try {
+    for (const st of pending) {
+      try {
+        const saved = await uploadStampImage(st, st.blob);
+        st.id = saved.id; st.pending = false; await cacheRecord(st);
+      } catch (e) { if (e.status === 401) { await handleSessionExpired(); } break; }
+    }
+  } finally { retrying = false; }
+}
+async function handleSessionExpired() {
+  const userId = auth && auth.user.id;
+  setAuth(null); clearStampURLs(); stamps = [];
+  if (userId) {
+    try { (await cacheAll()).filter(r => r.userId === userId && !r.pending)
+      .forEach(r => cacheDel(r.key).catch(() => {})); } catch (_) {}
+  }
+  render(); toast('Session expired — log in again');
 }
 
 /* ---------- Toast ---------- */
@@ -173,6 +275,131 @@ function toast(msg) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2400);
 }
+
+/* ---------- Account UI ---------- */
+let authMode = 'login';
+function updateAccountUI() {
+  $('#accountBtn').textContent = auth ? '@' + auth.user.username : 'Log in';
+  $('#authLoggedOut').hidden = !!auth;
+  $('#authLoggedIn').hidden = !auth;
+  if (auth) $('#authHello').textContent = 'Hello, @' + auth.user.username;
+}
+function setAuthMode(mode) {
+  authMode = mode;
+  $('#tabLogin').classList.toggle('active', mode === 'login');
+  $('#tabSignup').classList.toggle('active', mode === 'signup');
+  $('#authSubmitText').textContent = mode === 'login' ? 'LOG IN' : 'CREATE ACCOUNT';
+  $('#authPassword').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+  $('#authError').hidden = true;
+}
+function openAuth() {
+  updateAccountUI();
+  $('#authSheet').hidden = false; document.body.style.overflow = 'hidden';
+  if (!auth) { setAuthMode('login'); setTimeout(() => $('#authUsername').focus(), 50); }
+  initGoogleSignIn();
+}
+function closeAuth() { $('#authSheet').hidden = true; document.body.style.overflow = ''; }
+$('#accountBtn').onclick = openAuth;
+$('#authClose').onclick = closeAuth;
+$('#tabLogin').onclick = () => setAuthMode('login');
+$('#tabSignup').onclick = () => setAuthMode('signup');
+$('#authForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const username = $('#authUsername').value.trim().toLowerCase();
+  const password = $('#authPassword').value;
+  const err = $('#authError');
+  err.hidden = true;
+  if (!/^[a-z0-9][a-z0-9_.-]{2,23}$/.test(username)) {
+    err.textContent = 'Username must be 3-24 letters, numbers, dot, dash or underscore.';
+    err.hidden = false; return;
+  }
+  if (password.length < 8) {
+    err.textContent = 'Password must be at least 8 characters.';
+    err.hidden = false; return;
+  }
+  $('#authSubmit').disabled = true;
+  try {
+    const data = await api(authMode === 'login' ? '/auth/login' : '/auth/signup',
+      { method: 'POST', noAuth: true, body: { username, password } });
+    $('#authPassword').value = '';
+    clearStampURLs(); stamps = [];
+    setAuth({ token: data.token, user: data.user });
+    closeAuth();
+    toast(authMode === 'login' ? 'Welcome back, @' + data.user.username
+                               : 'Account created — your stamps are private');
+    await loadAccountStamps();
+  } catch (ex) {
+    err.textContent = ex.message || 'Something went wrong. Try again.';
+    err.hidden = false;
+  } finally { $('#authSubmit').disabled = false; }
+});
+$('#logoutBtn').onclick = async () => {
+  const userId = auth && auth.user.id;
+  try { await api('/auth/logout', { method: 'POST', body: {} }); } catch (_) {}
+  setAuth(null);
+  clearStampURLs(); stamps = []; current = null;
+  if (userId) {
+    try { (await cacheAll()).filter(r => r.userId === userId && !r.pending)
+      .forEach(r => cacheDel(r.key).catch(() => {})); } catch (_) {}
+  }
+  closeAuth(); render(); toast('Logged out');
+};
+/* Google OAuth: hidden until GOOGLE_CLIENT_ID is configured. */
+let googleInitDone = false;
+function initGoogleSignIn() {
+  if (!GOOGLE_CLIENT_ID || googleInitDone || auth) return;
+  googleInitDone = true;
+  const script = document.createElement('script');
+  script.src = 'https://accounts.google.com/gsi/client';
+  script.onload = () => {
+    if (!window.google || !google.accounts) return;
+    google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: async resp => {
+        try {
+          const data = await api('/auth/google', { method: 'POST', noAuth: true,
+            body: { idToken: resp.credential } });
+          clearStampURLs(); stamps = [];
+          setAuth({ token: data.token, user: data.user });
+          closeAuth(); toast('Welcome, @' + data.user.username);
+          await loadAccountStamps();
+        } catch (ex) { toast(ex.message || 'Google sign-in failed'); }
+      },
+    });
+    $('#googleSignIn').hidden = false;
+    google.accounts.id.renderButton($('#googleSignIn'),
+      { theme: 'outline', size: 'large', text: 'continue_with', width: 280 });
+  };
+  document.head.appendChild(script);
+}
+/* Claim pre-account device stamps into the logged-in account. */
+$('#claimDismiss').onclick = () => { $('#claimBanner').hidden = true; };
+$('#claimBtn').onclick = async () => {
+  if (!auth || busy) return;
+  busy = true; $('#claimBtn').disabled = true;
+  let done = 0;
+  try {
+    for (const legacy of [...legacyStamps]) {
+      const canvas = await renderStampCanvas(legacy);
+      const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+      if (!blob) continue;
+      const st = { clientId: legacy.id, place: legacy.place, date: legacy.date, blob };
+      const saved = await uploadStampImage(st, blob); // server dedups by clientId
+      st.id = saved.id;
+      await cacheRecord(st);
+      await delStamp(legacy.id);
+      legacyStamps = legacyStamps.filter(x => x.id !== legacy.id);
+      done++;
+    }
+    toast(done === 1 ? 'Stamp added to your account' : done + ' stamps added to your account');
+    await loadAccountStamps();
+  } catch (e) {
+    toast(e.status === 401 ? 'Session expired — log in again'
+                           : 'Could not add stamps — check connection and retry');
+    if (e.status === 401) await handleSessionExpired();
+    updateClaimBanner();
+  } finally { busy = false; $('#claimBtn').disabled = false; }
+};
 
 /* ---------- Editor ---------- */
 let stream = null, draft = null;
@@ -197,6 +424,7 @@ function setEditorMode(mode) { // 'camera' | 'edit' | 'msg'
   $('#stage').classList.toggle('editing', mode === 'edit');
 }
 async function openEditor() {
+  if (!auth) { openAuth(); toast('Log in first — your stamps stay private'); return; }
   editor.hidden = false; document.body.style.overflow = 'hidden';
   draft = null; $('#place').value = '';
   setEditorMode('msg'); $('#stageMsg').textContent = 'Starting camera…';
@@ -378,20 +606,30 @@ $('#retakeBtn').onclick = () => { draft = null; setEditorMode('msg');
 $('#editorClose').onclick = closeEditor;
 $('#saveBtn').onclick = async () => {
   if (!draft || busy) return;
+  if (!auth) { closeEditor(); openAuth(); return; }
   busy = true; $('#saveBtn').disabled = true;
   try {
-    if (navigator.storage && navigator.storage.estimate) {
-      const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-      if (quota && usage / quota > 0.92) { toast('Storage almost full — delete a stamp first'); return; }
+    const st = { id: '', clientId: Date.now().toString(36) + Math.random().toString(36).slice(2, 9),
+      place: cleanPlace($('#place').value) || 'Somewhere', date: new Date().toISOString(),
+      pending: true, blob: null, imageUrl: '' };
+    const legacyShape = { photo: draft.photo, zoom: draft.zoom, panX: draft.panX,
+      panY: draft.panY, place: st.place, date: st.date };
+    const canvas = await renderStampCanvas(legacyShape);
+    st.blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+    if (!st.blob) throw new Error('image');
+    st.imageUrl = URL.createObjectURL(st.blob);
+    stamps.unshift(st);
+    await cacheRecord(st);
+    closeEditor(); render();
+    try {
+      const saved = await uploadStampImage(st, st.blob);
+      st.id = saved.id; st.pending = false; await cacheRecord(st);
+      toast('Stamp saved privately to your account');
+    } catch (e) {
+      if (e.status === 401) { await handleSessionExpired(); }
+      else toast('Saved on this device — will upload to your account when online');
     }
-    if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    const st = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
-      photo: draft.photo, thumb: draft.thumb, zoom: draft.zoom, panX: draft.panX, panY: draft.panY,
-      place: cleanPlace($('#place').value) || 'Somewhere', date: new Date().toISOString() };
-    await putStamp(st);
-    closeEditor(); await render(); toast('Stamp added — saving to cloud…');
-    syncPendingStamps(true);
-  } catch (_) { toast('Could not save — storage may be full'); }
+  } catch (_) { toast('Could not save that stamp'); }
   finally { busy = false; $('#saveBtn').disabled = false; }
 };
 $('#flashBtn').onclick = async () => {
@@ -418,21 +656,30 @@ document.addEventListener('visibilitychange', () => {
 /* ---------- Detail / export ---------- */
 function openDetail(st) {
   current = st;
-  $('#detailStamp').innerHTML = `<div class="stamp">${stampHTML(st)}</div>`;
-  $('#detailMeta').textContent = `${st.place} · ${fmtDate(st.date)} · ${st.cloudUrl ? 'Saved to cloud' : 'On this device'}`;
+  $('#detailStamp').innerHTML =
+    `<div class="stamp finished"><img src="${st.imageUrl}" alt="${escapeHtml(st.place)}"></div>`;
+  $('#detailMeta').textContent = `${st.place} · ${fmtDate(st.date)} · ` +
+    (st.pending ? 'Waiting to upload' : 'Private to @' + (auth ? auth.user.username : 'you'));
   $('#detail').hidden = false; document.body.style.overflow = 'hidden'; $('#detailClose').focus();
-  perforateAll($('#detail')); applyTransforms($('#detail'));
 }
 function closeDetail() { $('#detail').hidden = true; document.body.style.overflow = ''; }
 $('#detailClose').onclick = closeDetail;
 $('#deleteBtn').onclick = async () => {
-  if (!current || busy || !confirm(current.cloudUrl
-    ? 'Delete this stamp from this device? The cloud copy stays in Cloudinary.'
-    : 'Delete this stamp?')) return;
+  if (!current || busy || !confirm('Delete this stamp from your account?')) return;
   busy = true; $('#deleteBtn').disabled = true;
-  try { await delStamp(current.id); closeDetail(); await render(); toast('Stamp deleted'); }
-  catch (_) { toast('Could not delete that stamp'); }
-  finally { busy = false; $('#deleteBtn').disabled = false; }
+  const st = current;
+  try {
+    if (st.id) await api('/stamps/' + st.id, { method: 'DELETE' });
+    if (auth) await cacheDel(auth.user.id + ':' + st.clientId).catch(() => {});
+    stamps = stamps.filter(x => x !== st);
+    if (st.imageUrl) URL.revokeObjectURL(st.imageUrl);
+    closeDetail(); render(); toast('Stamp deleted');
+  } catch (e) {
+    if (e.status === 401) { closeDetail(); await handleSessionExpired(); }
+    else if (e.status === 404) {
+      stamps = stamps.filter(x => x !== st); closeDetail(); render(); toast('Stamp deleted');
+    } else toast('Could not delete — check connection and retry');
+  } finally { busy = false; $('#deleteBtn').disabled = false; }
 };
 
 function renderStampCanvas(st) {
@@ -477,10 +724,9 @@ $('#shareBtn').onclick = async () => {
   if (!current || busy) return;
   busy = true; $('#shareBtn').disabled = true;
   try {
-  const c = await renderStampCanvas(current);
-  c.toBlob(async blob => {
-    busy = false; $('#shareBtn').disabled = false;
-    if (!blob) { toast('Could not prepare that stamp'); return; }
+    let blob = current.blob;
+    if (!blob && current.id) blob = await api('/stamps/' + current.id + '/image', { blob: true });
+    if (!blob) throw new Error('image');
     const file = new File([blob], 'stamply-stamp.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'My stamp — ' + current.place }); }
@@ -488,8 +734,8 @@ $('#shareBtn').onclick = async () => {
     } else {
       toast('Sharing is not supported on this device');
     }
-  }, 'image/png');
-  } catch (_) { busy = false; $('#shareBtn').disabled = false; toast('Could not prepare that stamp'); }
+  } catch (_) { toast('Could not prepare that stamp'); }
+  finally { busy = false; $('#shareBtn').disabled = false; }
 };
 
 /* ---------- Misc ---------- */
@@ -502,7 +748,7 @@ $('#menuBtn').onclick = async () => {
          catch (_) { toast(url); } }
 };
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { closeEditor(); closeDetail(); }
+  if (e.key === 'Escape') { closeEditor(); closeDetail(); closeAuth(); }
 });
 let deferredInstall = null;
 addEventListener('beforeinstallprompt', e => {
@@ -513,8 +759,8 @@ $('#installBtn').onclick = async () => {
   deferredInstall.prompt(); await deferredInstall.userChoice;
   deferredInstall = null; $('#installBtn').hidden = true;
 };
-addEventListener('offline', () => toast('You are offline — stamps still work on this device'));
-addEventListener('online', () => { toast('Back online'); syncPendingStamps(true); });
+addEventListener('offline', () => toast('You are offline — your stamps stay on this device'));
+addEventListener('online', () => { toast('Back online'); retryPendingUploads(); });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     reg.addEventListener('updatefound', () => {
@@ -528,5 +774,19 @@ if ('serviceWorker' in navigator) {
 }
 
 perforateAll();
-render().then(() => syncPendingStamps(false))
-  .catch(() => toast('Could not load your stamps'));
+updateAccountUI();
+(async () => {
+  await loadLegacyStamps();
+  if (auth) {
+    try {
+      const me = await api('/me');
+      if (me.user && me.user.id === auth.user.id) auth.user.username = me.user.username;
+      updateAccountUI();
+    } catch (e) {
+      if (e.status === 401) { await handleSessionExpired(); return; }
+    }
+    await loadAccountStamps();
+  } else {
+    render();
+  }
+})().catch(() => toast('Could not load your stamps'));
