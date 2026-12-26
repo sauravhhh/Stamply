@@ -1,5 +1,5 @@
-const CACHE = 'stamply-v2';
-const ASSETS = ['./', 'index.html', 'style.css?v=1', 'script.js?v=2',
+const CACHE = 'stamply-v3';
+const ASSETS = ['./', 'index.html', 'style.css?v=3', 'script.js?v=3',
   'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
