@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Stamply — Turn places into stamps</title>
-<meta name="description" content="Snap a place, stamp it, keep your collection. Photos stay on your device.">
+<meta name="description" content="Snap a place, stamp it, keep your collection. Stamps save to your cloud collection.">
 <meta name="theme-color" content="#f7f7f4">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https://res.cloudinary.com; media-src 'self' blob:; connect-src 'self' https://api.cloudinary.com; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Stamply — Turn places into stamps">
-<meta property="og:description" content="Snap a place, stamp it, keep your collection. Photos stay on your device.">
+<meta property="og:description" content="Snap a place, stamp it, keep your collection. Stamps save to your cloud collection.">
 <meta property="og:url" content="https://sauravhhh.com/Stamply/">
 <meta property="og:image" content="https://sauravhhh.com/Stamply/icon-512.png">
 <meta name="twitter:card" content="summary">
@@ -41,7 +41,7 @@
       <div class="stamp demo d3"><div class="photo"><svg viewBox="0 0 300 380" preserveAspectRatio="xMidYMid slice"><rect width="300" height="380" fill="#cdeffd"/><circle cx="228" cy="78" r="34" fill="#ffd27a"/><polygon points="0,380 120,150 235,380" fill="#2f8f83"/><polygon points="130,380 235,205 300,380" fill="#1f6f66"/><rect y="330" width="300" height="50" fill="#e8d9a0"/></svg></div></div>
     </div>
     <h1>Turn places<br>into stamps.</h1>
-    <p class="sub">Snap where you are, stamp it, and grow your own collection. Everything stays on your device.</p>
+    <p class="sub">Snap where you are, stamp it, and grow your own collection. Your stamps save to the cloud, with a copy on this device.</p>
     <button class="stamp-it" id="heroStart">
       <span class="stamp-it-icon" aria-hidden="true">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="9" width="16" height="10" rx="2"/><path d="M12 9V5"/><rect x="8" y="3" width="8" height="3" rx="1"/></svg>
@@ -143,6 +143,6 @@
 <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp,image/gif,image/avif,image/heic,image/heif" hidden>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="script.js?v=9"></script>
+<script src="script.js?v=10"></script>
 </body>
 </html>
