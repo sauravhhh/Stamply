@@ -81,6 +81,55 @@ const getAll = () => db('readonly', s => s.getAll());
 const putStamp = st => db('readwrite', s => s.put(st));
 const delStamp = id => db('readwrite', s => s.delete(id));
 
+
+/* ---------- Cloudinary backend (unsigned upload) ----------
+   Cloud: dfvvqstht · preset: stamply (unsigned, folder: stamply)
+   The finished stamp image is uploaded on save; a local copy stays
+   in IndexedDB so the collection still works offline. No API secret
+   is used or needed in the browser. */
+const CLOUDINARY_CLOUD = 'dfvvqstht';
+const CLOUDINARY_PRESET = 'stamply';
+let syncing = false;
+async function uploadStampToCloud(st) {
+  const canvas = await renderStampCanvas(st);
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+  if (!blob) throw new Error('image');
+  const form = new FormData();
+  form.append('file', blob, 'stamply-' + st.id + '.png');
+  form.append('upload_preset', CLOUDINARY_PRESET);
+  form.append('tags', 'stamply');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  try {
+    const res = await fetch(
+      'https://api.cloudinary.com/v1_1/' + CLOUDINARY_CLOUD + '/image/upload',
+      { method: 'POST', body: form, signal: ctrl.signal });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data.secure_url ||
+        !data.secure_url.startsWith('https://res.cloudinary.com/' + CLOUDINARY_CLOUD + '/'))
+      throw new Error((data.error && data.error.message) || 'upload failed');
+    st.cloudUrl = data.secure_url;
+    st.cloudPublicId = data.public_id || '';
+    st.cloudSyncedAt = new Date().toISOString();
+    await putStamp(st);
+    return st;
+  } finally { clearTimeout(timer); }
+}
+async function syncPendingStamps(announce) {
+  if (syncing || !navigator.onLine) return;
+  const pending = stamps.filter(st => !st.cloudUrl);
+  if (!pending.length) return;
+  syncing = true;
+  let done = 0;
+  try {
+    for (const st of pending) {
+      try { await uploadStampToCloud(st); done++; } catch (_) { break; }
+    }
+  } finally { syncing = false; }
+  if (done && announce) toast(done === 1 ? 'Stamp saved to cloud' : done + ' stamps saved to cloud');
+  else if (!done && announce) toast('Saved on this device — cloud save will retry when online');
+}
+
 /* ---------- State / render ---------- */
 let stamps = [], current = null;
 const fmtDate = iso => new Date(iso).toLocaleDateString('en-GB',
@@ -340,7 +389,8 @@ $('#saveBtn').onclick = async () => {
       photo: draft.photo, thumb: draft.thumb, zoom: draft.zoom, panX: draft.panX, panY: draft.panY,
       place: cleanPlace($('#place').value) || 'Somewhere', date: new Date().toISOString() };
     await putStamp(st);
-    closeEditor(); await render(); toast('Stamp added to your collection');
+    closeEditor(); await render(); toast('Stamp added — saving to cloud…');
+    syncPendingStamps(true);
   } catch (_) { toast('Could not save — storage may be full'); }
   finally { busy = false; $('#saveBtn').disabled = false; }
 };
@@ -369,14 +419,16 @@ document.addEventListener('visibilitychange', () => {
 function openDetail(st) {
   current = st;
   $('#detailStamp').innerHTML = `<div class="stamp">${stampHTML(st)}</div>`;
-  $('#detailMeta').textContent = `${st.place} · ${fmtDate(st.date)}`;
+  $('#detailMeta').textContent = `${st.place} · ${fmtDate(st.date)} · ${st.cloudUrl ? 'Saved to cloud' : 'On this device'}`;
   $('#detail').hidden = false; document.body.style.overflow = 'hidden'; $('#detailClose').focus();
   perforateAll($('#detail')); applyTransforms($('#detail'));
 }
 function closeDetail() { $('#detail').hidden = true; document.body.style.overflow = ''; }
 $('#detailClose').onclick = closeDetail;
 $('#deleteBtn').onclick = async () => {
-  if (!current || busy || !confirm('Delete this stamp?')) return;
+  if (!current || busy || !confirm(current.cloudUrl
+    ? 'Delete this stamp from this device? The cloud copy stays in Cloudinary.'
+    : 'Delete this stamp?')) return;
   busy = true; $('#deleteBtn').disabled = true;
   try { await delStamp(current.id); closeDetail(); await render(); toast('Stamp deleted'); }
   catch (_) { toast('Could not delete that stamp'); }
@@ -462,7 +514,7 @@ $('#installBtn').onclick = async () => {
   deferredInstall = null; $('#installBtn').hidden = true;
 };
 addEventListener('offline', () => toast('You are offline — stamps still work on this device'));
-addEventListener('online', () => toast('Back online'));
+addEventListener('online', () => { toast('Back online'); syncPendingStamps(true); });
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').then(reg => {
     reg.addEventListener('updatefound', () => {
@@ -476,4 +528,5 @@ if ('serviceWorker' in navigator) {
 }
 
 perforateAll();
-render().catch(() => toast('Could not load your stamps'));
+render().then(() => syncPendingStamps(false))
+  .catch(() => toast('Could not load your stamps'));
