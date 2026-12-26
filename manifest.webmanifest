@@ -2,7 +2,7 @@
   "name": "Stamply",
   "short_name": "Stamply",
   "id": "/Stamply/",
-  "description": "Snap a place, stamp it, keep your collection. Photos stay on your device.",
+  "description": "Snap a place, stamp it, keep your collection. Your stamps are private to your account.",
   "lang": "en",
   "dir": "ltr",
   "start_url": ".",
