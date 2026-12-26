@@ -5,7 +5,7 @@ const $ = s => document.querySelector(s);
    Like a real postage stamp: fine punched holes along every edge.
    Each hole centre sits just outside the edge, so the notch is
    shallow and a small flat tooth is left between holes.
-   The photo fills the whole stamp — no white border part. */
+   White frame and footer sit inside the perforated edge. */
 const PERF_X = 21, PERF_Y = 28;
 function perforationPoints(w, h, nx = PERF_X, ny = PERF_Y, seg = 8) {
   const pts = [[0, 0]], px = w / nx, py = h / ny;
@@ -84,7 +84,8 @@ const fmtDate = iso => new Date(iso).toLocaleDateString('en-GB',
 
 function stampHTML(st) {
   return `<div class="photo-wrap"><img src="${st.photo}" alt="${escapeHtml(st.place)}"
-    style="transform:translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>`;
+    style="transform:translate(${st.panX * 100}%,${st.panY * 100}%) scale(${st.zoom})"></div>
+    <div class="stamp-foot"><span class="place">${escapeHtml(st.place)}</span><span class="date">${fmtDate(st.date)}</span></div>`;
 }
 function escapeHtml(s) { return String(s).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -170,8 +171,14 @@ function toDataURL(source, sw, sh) {
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
   return c.toDataURL('image/jpeg', 0.85);
 }
+function updatePreviewFoot() {
+  $('#previewPlace').textContent = $('#place').value.trim() || 'Somewhere';
+  $('#previewDate').textContent = fmtDate(new Date().toISOString());
+}
+$('#place').addEventListener('input', updatePreviewFoot);
 function beginEdit(photo) {
   draft = { photo, zoom: 1, panX: 0, panY: 0 };
+  updatePreviewFoot();
   $('#previewImg').src = photo;
   $('#zoom').value = 1; updatePreview();
   stopCamera(); setEditorMode('edit'); perforateAll(editor);
@@ -264,14 +271,29 @@ function renderStampCanvas(st) {
     const path = () => { ctx.beginPath();
       pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath(); };
-    const pw = W, ph = H;
+    const pad = W * 0.07, pw = W - pad * 2;
+    const footH = W * 0.056 * 1.2, gap = W * 0.05, bot = W * 0.06;
+    const ph = H - pad - bot - footH - gap;
     const img = new Image();
     img.onload = () => {
       ctx.save(); path(); ctx.clip();
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H);
+      ctx.save(); ctx.beginPath(); ctx.rect(pad, pad, pw, ph); ctx.clip();
       const cover = Math.max(pw / img.width, ph / img.height) * st.zoom;
       const dw = img.width * cover, dh = img.height * cover;
-      ctx.drawImage(img, (pw - dw) / 2 + st.panX * pw,
-                         (ph - dh) / 2 + st.panY * ph, dw, dh);
+      ctx.drawImage(img, pad + (pw - dw) / 2 + st.panX * pw,
+                         pad + (ph - dh) / 2 + st.panY * ph, dw, dh);
+      ctx.restore();
+      ctx.fillStyle = '#3a3d42';
+      ctx.font = '600 ' + Math.round(W * 0.056) + 'px -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+      ctx.textBaseline = 'top';
+      const fy = pad + ph + gap, date = fmtDate(st.date);
+      ctx.textAlign = 'right'; ctx.fillText(date, W - pad, fy);
+      const maxPlace = pw - ctx.measureText(date).width - 24;
+      let place = String(st.place).toUpperCase();
+      while (place.length > 1 && ctx.measureText(place).width > maxPlace)
+        place = place.slice(0, -2).trimEnd() + '…';
+      ctx.textAlign = 'left'; ctx.fillText(place, pad, fy);
       ctx.restore();
       resolve(c);
     };
