@@ -1,37 +1,60 @@
 'use strict';
 const $ = s => document.querySelector(s);
 
-/* ---------- Perforated stamp edge ---------- */
-function scallopPoints(w, h, nx, ny, seg = 14) {
-  const pts = [], rx = w / nx / 2, ry = h / ny / 2;
-  for (let i = 0; i < nx; i++) { const cx = rx + i * 2 * rx;
-    for (let j = 0; j <= seg; j++) { const t = Math.PI - j / seg * Math.PI;
-      pts.push([cx + rx * Math.cos(t), rx * Math.sin(t)]); } }
-  for (let i = 0; i < ny; i++) { const cy = ry + i * 2 * ry;
-    for (let j = 1; j <= seg; j++) { const t = -Math.PI / 2 + j / seg * Math.PI;
-      pts.push([w - rx * Math.cos(t), cy + ry * Math.sin(t)]); } }
-  for (let i = nx - 1; i >= 0; i--) { const cx = rx + i * 2 * rx;
-    for (let j = 1; j <= seg; j++) { const t = j / seg * Math.PI;
-      pts.push([cx + rx * Math.cos(t), h - rx * Math.sin(t)]); } }
-  for (let i = ny - 1; i >= 0; i--) { const cy = ry + i * 2 * ry;
-    for (let j = 1; j < seg; j++) { const t = Math.PI / 2 + j / seg * Math.PI;
-      pts.push([-rx * Math.cos(t), cy + ry * Math.sin(t)]); } }
+/* ---------- Perforated stamp edge ----------
+   Like a real postage stamp: fine punched holes along every edge.
+   Each hole centre sits just outside the edge, so the notch is
+   shallow and a small flat tooth is left between holes.
+   The photo fills the whole stamp — no white border part. */
+const PERF_X = 21, PERF_Y = 28;
+function perforationPoints(w, h, nx = PERF_X, ny = PERF_Y, seg = 8) {
+  const pts = [[0, 0]], px = w / nx, py = h / ny;
+  const notch = p => { const r = p * 0.46, d = p * 0.13;
+    return { r, d, a: Math.sqrt(r * r - d * d) }; };
+  const arc = (r, d, a, t) => -d + Math.sqrt(Math.max(0, r * r - t * t));
+  { const { r, d, a } = notch(px);                       // top, left → right
+    for (let i = 0; i < nx; i++) { const cx = (i + 0.5) * px;
+      pts.push([cx - a, 0]);
+      for (let j = 1; j < seg; j++) { const t = -a + 2 * a * j / seg;
+        pts.push([cx + t, arc(r, d, a, t)]); }
+      pts.push([cx + a, 0]); } }
+  pts.push([w, 0]);
+  { const { r, d, a } = notch(py);                       // right, top → bottom
+    for (let i = 0; i < ny; i++) { const cy = (i + 0.5) * py;
+      pts.push([w, cy - a]);
+      for (let j = 1; j < seg; j++) { const t = -a + 2 * a * j / seg;
+        pts.push([w - arc(r, d, a, t), cy + t]); }
+      pts.push([w, cy + a]); } }
+  pts.push([w, h]);
+  { const { r, d, a } = notch(px);                       // bottom, right → left
+    for (let i = nx - 1; i >= 0; i--) { const cx = (i + 0.5) * px;
+      pts.push([cx + a, h]);
+      for (let j = 1; j < seg; j++) { const t = a - 2 * a * j / seg;
+        pts.push([cx + t, h - arc(r, d, a, t)]); }
+      pts.push([cx - a, h]); } }
+  pts.push([0, h]);
+  { const { r, d, a } = notch(py);                       // left, bottom → top
+    for (let i = ny - 1; i >= 0; i--) { const cy = (i + 0.5) * py;
+      pts.push([0, cy + a]);
+      for (let j = 1; j < seg; j++) { const t = a - 2 * a * j / seg;
+        pts.push([arc(r, d, a, t), cy + t]); }
+      pts.push([0, cy - a]); } }
   return pts;
 }
 function applyPerforation(el) {
-  const pts = scallopPoints(3, 4, 12, 16);
+  const pts = perforationPoints(3, 4);
   el.style.clipPath = 'polygon(' + pts.map(([x, y]) =>
-    (x / 3 * 100).toFixed(2) + '% ' + (y / 4 * 100).toFixed(2) + '%').join(',') + ')';
+    (x / 3 * 100).toFixed(3) + '% ' + (y / 4 * 100).toFixed(3) + '%').join(',') + ')';
 }
 function perforateAll(root = document) { root.querySelectorAll('.stamp').forEach(applyPerforation); }
 
-/* Camera frame guide: white scalloped outline */
+/* Camera frame guide: fine perforated outline */
 (function guide() {
-  const pts = scallopPoints(300, 400, 12, 16);
+  const pts = perforationPoints(300, 400);
   $('#frameGuide').innerHTML =
     `<svg viewBox="0 0 300 400" width="100%" height="100%" preserveAspectRatio="none">
        <polygon points="${pts.map(p => p.map(n => n.toFixed(1)).join(',')).join(' ')}"
-         fill="none" stroke="#fff" stroke-width="3" stroke-linejoin="round"/></svg>`;
+         fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>`;
 })();
 
 /* ---------- Local storage (IndexedDB) ---------- */
@@ -237,7 +260,7 @@ function renderStampCanvas(st) {
     const W = 900, H = 1200, c = document.createElement('canvas');
     c.width = W; c.height = H;
     const ctx = c.getContext('2d');
-    const pts = scallopPoints(W, H, 12, 16, 16);
+    const pts = perforationPoints(W, H, PERF_X, PERF_Y, 12);
     const path = () => { ctx.beginPath();
       pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
       ctx.closePath(); };
